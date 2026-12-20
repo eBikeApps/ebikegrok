@@ -250,3 +250,48 @@ model Review {
   @@index([technicianId])
   @@index([customerId])
 }
+
+// Second-hand board. Raw SQL created these first. They stay in the schema so a deploy cannot drop the ads.
+model ClassifiedListing {
+  id           String   @id
+  sellerId     String
+  category     String
+  title        String
+  description  String
+  priceIls     Int
+  city         String
+  contactPhone String?
+  status       String   @default("active")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now())
+  photoUrl     String?
+  photoUrls    String?
+  modelYear    Int?
+  kilometers   Int?
+  battery      String?
+  rides        Boolean?
+
+  @@index([status, createdAt], map: "ClassifiedListing_status_createdAt_idx")
+  @@index([sellerId, createdAt], map: "ClassifiedListing_sellerId_createdAt_idx")
+}
+
+model ClassifiedMessage {
+  id        String   @id
+  listingId String
+  buyerId   String
+  senderId  String
+  body      String
+  createdAt DateTime @default(now())
+  imageUrl  String?
+
+  @@index([listingId, buyerId, createdAt], map: "ClassifiedMessage_listing_buyer_created_idx")
+  @@index([buyerId, createdAt], map: "ClassifiedMessage_buyerId_createdAt_idx")
+}
+
+// Phones signed into the admin app. The app has no user account, only the dashboard secret.
+model AdminPushDevice {
+  id            String   @id @default(cuid())
+  expoPushToken String   @unique
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now())
+}
