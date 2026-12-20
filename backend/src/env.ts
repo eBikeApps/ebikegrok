@@ -17,6 +17,13 @@ const envSchema = z.object({
   BACKEND_URL: z.string().default("http://localhost:3000"),
   OAUTH_BASE_URL: z.string().optional(), // Stable production URL for OAuth redirect URIs
   OPENAI_API_KEY: z.string().optional(),
+  // Free-tier support bot. The key stays on the server. Empty disables the chat.
+  SUPPORT_BOT_API_KEY: z.string().optional().default(""),
+  SUPPORT_BOT_BASE_URL: z
+    .string()
+    .optional()
+    .default("https://generativelanguage.googleapis.com/v1beta/openai"),
+  SUPPORT_BOT_MODEL: z.string().optional().default("gemini-3.5-flash-lite"),
 
   // Email
   RESEND_API_KEY: z.string().optional(),

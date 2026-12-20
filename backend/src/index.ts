@@ -15,6 +15,7 @@ import { geocodeRouter } from "./routes/geocode";
 import { addressesRouter } from "./routes/addresses";
 import { appReleaseRouter } from "./routes/app-release";
 import { marketplaceRouter } from "./routes/marketplace";
+import { supportChatRouter } from "./routes/support-chat";
 import { adminPanelRouter } from "./routes/admin-panel";
 import { logger } from "hono/logger";
 import { auth } from "./auth";
@@ -1083,6 +1084,7 @@ app.route("/api/geocode", geocodeRouter);
 app.route("/api/users/me/addresses", addressesRouter);
 app.route("/api/app-release", appReleaseRouter);
 app.route("/api/marketplace", marketplaceRouter);
+app.route("/api/support", supportChatRouter);
 
 // Delete own account - permanent, deletes all user data
 app.delete("/api/users/me", async (c) => {
