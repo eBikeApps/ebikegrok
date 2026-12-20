@@ -1,3 +1,4 @@
+import { getOriginalFetch } from "@vibecodeapp/proxy";
 import { Hono } from "hono";
 import { env } from "../env";
 import {
@@ -39,7 +40,8 @@ supportChatRouter.post("/chat", async (c) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    const response = await fetch(`${env.SUPPORT_BOT_BASE_URL.replace(/\/$/, "")}/chat/completions`, {
+    // The Vibecode proxy intercepts Gemini and answers 401 when no project id is set.
+    const response = await getOriginalFetch()(`${env.SUPPORT_BOT_BASE_URL.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
       signal: controller.signal,
       headers: {
