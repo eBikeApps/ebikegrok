@@ -28,7 +28,7 @@ export const FIXED_REPAIR_PRICES: Record<
   general_service: { regular: 350, electric: 350 },
 };
 
-const CATEGORY_LABELS_HE: Record<RepairCategoryKey, string> = {
+export const CATEGORY_LABELS_HE: Record<RepairCategoryKey, string> = {
   front_tire_puncture: "פנצ'ר בגלגל קדמי",
   rear_tire_puncture: "פנצ'ר בגלגל אחורי",
   tire_tube_replacement: "החלפת צמיג+פנימית",
