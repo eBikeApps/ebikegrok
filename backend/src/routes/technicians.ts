@@ -3,6 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { prisma } from "../prisma";
 import { discoveryRadiusKm } from "../lib/service-radius";
+import { sanitizeTechnicianJoin, saveTechnicianJoin } from "../lib/technician-join";
 
 const updateProfileSchema = z.object({
   phone: z.string().max(20).optional(),
@@ -110,6 +111,22 @@ techniciansRouter.get("/available", zValidator("query", availableQuerySchema), a
     return c.json({ technicians: techniciansWithDistance });
   } catch (error) {
     console.error("Error fetching technicians:", error);
+    return c.json({ message: "Internal server error" }, 500);
+  }
+});
+
+// Save the signed-in technician's questionnaire. Does not approve the account.
+techniciansRouter.post("/join", async (c) => {
+  const user = c.get("user");
+  if (!user) return c.body(null, 401);
+  const body = await c.req.json().catch(() => null);
+  const cleaned = sanitizeTechnicianJoin(body);
+  if ("error" in cleaned) return c.json({ message: cleaned.error }, 400);
+  try {
+    await saveTechnicianJoin(user.id, cleaned.answers);
+    return c.json({ ok: true });
+  } catch (error) {
+    console.error("Save technician join error:", error);
     return c.json({ message: "Internal server error" }, 500);
   }
 });

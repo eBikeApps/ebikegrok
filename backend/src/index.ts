@@ -390,7 +390,14 @@ app.get("/api/admin/technicians", async (c) => {
       orderBy: { createdAt: "desc" },
     });
 
-    return c.json({ technicians });
+    const { readAllTechnicianJoins } = await import("./lib/technician-join");
+    const joins = await readAllTechnicianJoins();
+    return c.json({
+      technicians: technicians.map((tech) => ({
+        ...tech,
+        joinAnswers: joins.get(tech.id) ?? null,
+      })),
+    });
   } catch (error) {
     console.error("Get all technicians error:", error);
     return c.json({ message: "Internal server error" }, 500);
