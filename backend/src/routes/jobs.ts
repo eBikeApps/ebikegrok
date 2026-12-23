@@ -6,6 +6,7 @@ import { sendPushNotification, sendPushNotificationToMany } from "../lib/push-no
 import { canCompleteJob, canProgressWithPayment, canTransitionToOnWay, isTechnicianCurrentJob, technicianCanSeeJobInList } from "../lib/payment-gates";
 import { createJobSchema } from "../lib/job-create-schema";
 import { computeJobPricing, parseCategoryList } from "../lib/repair-pricing";
+import { approvedCategoriesFor, coversJob, loadAllTechnicianWork } from "../lib/technician-work";
 import { formatJobReference, withJobReference, withJobReferences } from "../lib/job-reference";
 
 async function pushUser(
@@ -127,6 +128,10 @@ jobsRouter.post("/", zValidator("json", createJobSchema), async (c) => {
       if (!technician) {
         return c.json({ message: "Technician not found or not available" }, 404);
       }
+      const approved = await approvedCategoriesFor(technicianId);
+      if (!coversJob(approved, category)) {
+        return c.json({ message: "הטכנאי לא מאושר לסוג התיקון הזה" }, 403);
+      }
     }
 
     const job = await prisma.job.create({
@@ -186,9 +191,13 @@ jobsRouter.post("/", zValidator("json", createJobSchema), async (c) => {
             isAvailable: true,
             expoPushToken: { not: null },
           },
-          select: { expoPushToken: true },
+          select: { id: true, expoPushToken: true },
         });
-        const tokens = technicians.map((t) => t.expoPushToken).filter(Boolean) as string[];
+        const work = await loadAllTechnicianWork();
+        const tokens = technicians
+          .filter((tech) => coversJob(work.get(tech.id) ?? [], category))
+          .map((tech) => tech.expoPushToken)
+          .filter(Boolean) as string[];
         if (tokens.length > 0) {
           await sendPushNotificationToMany(
             tokens,
@@ -319,9 +328,14 @@ jobsRouter.get("/", async (c) => {
       },
     });
 
+    const approved = user.role === "technician" ? await approvedCategoriesFor(user.id) : [];
     const visible =
       user.role === "technician"
-        ? jobs.filter((job) => technicianCanSeeJobInList(job, user.id))
+        ? jobs.filter((job) => {
+            if (!technicianCanSeeJobInList(job, user.id)) return false;
+            if (job.technicianId === user.id) return true;
+            return coversJob(approved, job.category);
+          })
         : jobs;
 
     const sanitized =
@@ -471,6 +485,7 @@ jobsRouter.get("/technician/inbox", async (c) => {
   }
 
   try {
+    const approved = await approvedCategoriesFor(user.id);
     const jobs = await prisma.job.findMany({
       where: {
         status: "pending",
@@ -498,7 +513,10 @@ jobsRouter.get("/technician/inbox", async (c) => {
       },
     });
 
-    return c.json({ jobs: withJobReferences(jobs) });
+    const visible = jobs.filter(
+      (job) => job.technicianId === user.id || coversJob(approved, job.category)
+    );
+    return c.json({ jobs: withJobReferences(visible) });
   } catch (error) {
     console.error("Error fetching technician inbox:", error);
     return c.json({ message: "Internal server error" }, 500);
@@ -564,6 +582,14 @@ jobsRouter.patch("/:id/status", zValidator("json", updateStatusSchema), async (c
         });
         if (!techUser?.isApproved) {
           return c.json({ message: "החשבון שלך עדיין לא אושר על ידי המערכת" }, 403);
+        }
+        // An open job can be taken only when this repair was saved for him.
+        // A job already assigned to him stays his, including one booked before this rule.
+        if (job.technicianId === null) {
+          const approved = await approvedCategoriesFor(user.id);
+          if (!coversJob(approved, job.category)) {
+            return c.json({ message: "העבודה הזו לא אושרה לך" }, 403);
+          }
         }
       }
 
@@ -946,6 +972,10 @@ jobsRouter.post("/:id/invite", zValidator("json", z.object({ inviteeId: z.string
       select: { id: true, name: true, expoPushToken: true, callOutFee: true },
     });
     if (!invitee) return c.json({ message: "Technician not found" }, 404);
+    const inviteeWork = await approvedCategoriesFor(inviteeId);
+    if (!coversJob(inviteeWork, job.category)) {
+      return c.json({ message: "הטכנאי הזה לא מאושר לעבודה הזו" }, 403);
+    }
 
     // Remove any existing pending invitations for this job
     await prisma.jobInvitation.deleteMany({
@@ -1025,6 +1055,13 @@ jobsRouter.patch("/invitations/:invitationId", zValidator("json", z.object({ act
     if (!invitation) return c.json({ message: "Invitation not found" }, 404);
     if (invitation.inviteeId !== user.id) return c.json({ message: "Not authorized" }, 403);
     if (invitation.status !== "pending") return c.json({ message: "Invitation already responded to" }, 400);
+
+    if (action === "accepted") {
+      const helperWork = await approvedCategoriesFor(user.id);
+      if (!coversJob(helperWork, invitation.job.category)) {
+        return c.json({ message: "העבודה הזו לא אושרה לך" }, 403);
+      }
+    }
 
     await prisma.jobInvitation.update({ where: { id: invitationId }, data: { status: action } });
 

@@ -21,6 +21,11 @@ import { logger } from "hono/logger";
 import { auth } from "./auth";
 import { ensureJobPhotosBucket, isSupabaseStorageConfigured } from "./lib/supabase-storage";
 import { getActivePaymentProvider, isMockPaymentsMode } from "./lib/mock-payments";
+import {
+  loadAllTechnicianWork,
+  normalizeApprovedCategories,
+  replaceTechnicianWork,
+} from "./lib/technician-work";
 
 // Type the Hono app with user/session variables
 type HonoEnv = {
@@ -392,14 +397,44 @@ app.get("/api/admin/technicians", async (c) => {
 
     const { readAllTechnicianJoins } = await import("./lib/technician-join");
     const joins = await readAllTechnicianJoins();
+    const work = await loadAllTechnicianWork();
     return c.json({
       technicians: technicians.map((tech) => ({
         ...tech,
+        approvedCategories: work.get(tech.id) ?? [],
         joinAnswers: joins.get(tech.id) ?? null,
       })),
     });
   } catch (error) {
     console.error("Get all technicians error:", error);
+    return c.json({ message: "Internal server error" }, 500);
+  }
+});
+
+app.put("/api/admin/technicians/:id/work", async (c) => {
+  const requestingUser = c.get("user");
+  const isDash = isDashboardAdmin(c);
+  if (!requestingUser && !isDash) return c.body(null, 401);
+  if (!isDash && !isAdminUser(requestingUser)) return c.json({ message: "Forbidden" }, 403);
+
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => null);
+  const normalized = normalizeApprovedCategories(
+    body && typeof body === "object" ? (body as { categories?: unknown }).categories : undefined
+  );
+  if ("error" in normalized) return c.json({ message: normalized.error }, 400);
+
+  try {
+    const { prisma } = await import("./prisma");
+    const technician = await prisma.user.findFirst({
+      where: { id, role: "technician" },
+      select: { id: true },
+    });
+    if (!technician) return c.json({ message: "הטכנאי לא נמצא" }, 404);
+    const categories = await replaceTechnicianWork(id, normalized.categories);
+    return c.json({ categories });
+  } catch (error) {
+    console.error("Set technician work error:", error);
     return c.json({ message: "Internal server error" }, 500);
   }
 });
@@ -856,6 +891,15 @@ app.get("/admin", async (c) => {
   const BACKEND = window.location.origin;
   let DASH_SECRET = "";
   let ALL_TECHS = [];
+  const WORK_OPTIONS = [
+    ["front_tire_puncture", "פנצ'ר בגלגל קדמי"],
+    ["rear_tire_puncture", "פנצ'ר בגלגל אחורי"],
+    ["tire_tube_replacement", "החלפת צמיג+פנימית"],
+    ["brake_issue", "ברקסים/מעצורים"],
+    ["starts_no_drive", "נדלק ולא נוסע"],
+    ["general_electrical", "תקלת חשמל כללית"],
+    ["general_service", "טיפול כללי"]
+  ];
   let CURRENT_FILTER = "pending";
 
   function getSecretFromUrl() {
@@ -984,6 +1028,12 @@ app.get("/admin", async (c) => {
         : '<button onclick="revokeTech(\''+tech.id+'\')" class="px-5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-2xl text-sm font-semibold">בטל אישור</button>' +
           '<button onclick="deleteTech(\''+tech.id+'\')" class="px-4 py-2 text-red-600 hover:bg-red-50 rounded-2xl text-sm">מחק</button>';
 
+      const granted = new Set(tech.approvedCategories || []);
+      const workControls = WORK_OPTIONS.map(function (row) {
+        const checked = granted.has(row[0]) ? " checked" : "";
+        return '<label class="inline-flex items-center gap-1 text-xs text-gray-700"><input type="checkbox" data-work="' + tech.id + '" value="' + row[0] + '"' + checked + '>' + row[1] + '</label>';
+      }).join(" ");
+
       div.innerHTML = \`
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-3">
@@ -1001,6 +1051,10 @@ app.get("/admin", async (c) => {
             \${tech.vehicleType ? '<div>🛠 ' + tech.vehicleType + '</div>' : ''}
             <div class="text-xs text-gray-400">נרשם: ' + new Date(tech.createdAt).toLocaleDateString('he-IL') + '</div>
           </div>
+          <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            \${workControls}
+            <button type="button" onclick="saveWork('\${tech.id}')" class="px-3 py-1 bg-emerald-600 text-white rounded-2xl text-xs font-semibold">שמור עבודות</button>
+          </div>
         </div>
         <div class="flex gap-2 flex-shrink-0">
           \${actions}
@@ -1008,6 +1062,23 @@ app.get("/admin", async (c) => {
       \`;
       container.appendChild(div);
     });
+  }
+
+  async function saveWork(id) {
+    const categories = [];
+    document.querySelectorAll('input[data-work="' + id + '"]').forEach(function (box) {
+      if (box.checked) categories.push(box.value);
+    });
+    try {
+      await apiCall("/api/admin/technicians/" + id + "/work", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ categories: categories })
+      });
+      await loadTechnicians();
+    } catch (e) {
+      alert("העבודות לא נשמרו: " + e.message);
+    }
   }
 
   async function approveTech(id) {

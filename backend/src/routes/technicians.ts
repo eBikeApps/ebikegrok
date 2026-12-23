@@ -3,6 +3,8 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { prisma } from "../prisma";
 import { discoveryRadiusKm } from "../lib/service-radius";
+import { parseCategoryList } from "../lib/repair-pricing";
+import { coversJob, approvedCategoriesFor, loadAllTechnicianWork } from "../lib/technician-work";
 import { sanitizeTechnicianJoin, saveTechnicianJoin } from "../lib/technician-join";
 
 const updateProfileSchema = z.object({
@@ -37,6 +39,7 @@ export const techniciansRouter = new Hono<HonoEnv>();
 const availableQuerySchema = z.object({
   lat: z.coerce.number().min(-90).max(90).optional(),
   lng: z.coerce.number().min(-180).max(180).optional(),
+  categories: z.string().max(300).optional(),
 });
 
 // Get available technicians (requires authentication — phone numbers are PII)
@@ -46,7 +49,9 @@ techniciansRouter.get("/available", zValidator("query", availableQuerySchema), a
   if (!user) return c.body(null, 401);
 
   try {
-    const { lat, lng } = c.req.valid("query");
+    const { lat, lng, categories } = c.req.valid("query");
+    const askedForWork = categories != null && categories.trim() !== "";
+    const requested = askedForWork ? parseCategoryList({ category: categories }) : [];
 
     // Get all approved technicians with required profile fields
     const technicians = await prisma.user.findMany({
@@ -76,13 +81,21 @@ techniciansRouter.get("/available", zValidator("query", availableQuerySchema), a
       },
     });
 
+    const work = await loadAllTechnicianWork();
+    const listed = technicians.filter((tech) => {
+      const approved = work.get(tech.id) ?? [];
+      return askedForWork
+        ? requested.length > 0 && coversJob(approved, requested.join(","))
+        : approved.length > 0;
+    });
+
     // Calculate distance if customer location provided
-    let techniciansWithDistance = technicians;
+    let techniciansWithDistance = listed;
     if (lat !== undefined && lng !== undefined) {
       const customerLat = lat;
       const customerLng = lng;
 
-      techniciansWithDistance = technicians
+      techniciansWithDistance = listed
         .map((tech) => {
           const distance = calculateDistance(
             customerLat,
@@ -111,6 +124,22 @@ techniciansRouter.get("/available", zValidator("query", availableQuerySchema), a
     return c.json({ technicians: techniciansWithDistance });
   } catch (error) {
     console.error("Error fetching technicians:", error);
+    return c.json({ message: "Internal server error" }, 500);
+  }
+});
+
+// Repairs a manager has turned on for the signed-in technician.
+techniciansRouter.get("/work", async (c) => {
+  const user = c.get("user");
+  if (!user) return c.body(null, 401);
+  if (user.role !== "technician") {
+    return c.json({ message: "Not authorized" }, 403);
+  }
+  try {
+    const categories = await approvedCategoriesFor(user.id);
+    return c.json({ categories });
+  } catch (error) {
+    console.error("Error fetching technician work:", error);
     return c.json({ message: "Internal server error" }, 500);
   }
 });
