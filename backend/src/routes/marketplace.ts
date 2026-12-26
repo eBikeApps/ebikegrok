@@ -180,7 +180,7 @@ function present(row: ListingRow, includePhone: boolean) {
 }
 
 const createSchema = z.object({
-  category: z.enum(["electric_bike", "electric_scooter"]),
+  category: z.enum(["electric_bike", "electric_scooter", "accessory"]),
   title: z.string().max(80),
   description: z.string().max(700),
   priceIls: z.number().int(),
@@ -209,7 +209,7 @@ marketplaceRouter.get("/listings", async (c) => {
   }
   markHit(`list:${ip}`, now);
   const category = c.req.query("category") ?? "";
-  if (category && category !== "electric_bike" && category !== "electric_scooter") {
+  if (category && category !== "electric_bike" && category !== "electric_scooter" && category !== "accessory") {
     return c.json({ error: "bad_title" }, 400);
   }
   try {

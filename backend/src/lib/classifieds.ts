@@ -10,7 +10,7 @@ export const CLASSIFIED_LIMITS = {
   maxPrice: 60_000,
 } as const;
 
-export type ClassifiedCategory = "electric_bike" | "electric_scooter";
+export type ClassifiedCategory = "electric_bike" | "electric_scooter" | "accessory";
 export type BatteryCondition = "new" | "good" | "weak" | "replaced";
 const BATTERY_CONDITIONS: readonly BatteryCondition[] = ["new", "good", "weak", "replaced"];
 
@@ -88,7 +88,7 @@ export function validateListingFields(input: {
   rides?: boolean;
   now?: Date;
 }): { ok: true; value: NormalizedListing } | { ok: false; error: ListingErrorCode } {
-  if (input.category !== "electric_bike" && input.category !== "electric_scooter") {
+  if (input.category !== "electric_bike" && input.category !== "electric_scooter" && input.category !== "accessory") {
     return { ok: false, error: "bad_title" };
   }
   const title = cleanListingText(input.title);
